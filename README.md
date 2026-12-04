@@ -1,5 +1,9 @@
 # TailGuard — Plain-Language Solana Pre-Swap Safety Checker & Blink
 
+[![CI](https://github.com/TranDuy-eth/tailguard-solana/actions/workflows/ci.yml/badge.svg)](https://github.com/TranDuy-eth/tailguard-solana/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**For judges:** [Judge guide (`JUDGES.md`)](JUDGES.md) · [Live app](https://tailguard-solana.vercel.app)
+
 > **Built for "Long Tail: A CoinGecko API Hackathon on Solana" (Track 1: Consumer Apps)**
 
 TailGuard protects everyday Solana traders from rug pulls, hidden freeze authorities, thin liquidity traps, and insider sell-offs **before** they swap. Instead of forcing users to decode raw block explorers or multi-tab pro terminals, TailGuard translates live **CoinGecko Onchain API** metrics and **Solana Mainnet RPC** authority checks into a clear **0–100 Safety Score** and **Plain-Language Verdict**.

@@ -1,6 +1,7 @@
 {
   "name": "tailguard-solana",
   "version": "1.0.0",
+  "license": "MIT",
   "private": true,
   "description": "TailGuard — Zero-jargon Solana Pre-Swap Token Safety Checker, Wallet Risk X-Ray, and Solana Blink powered by CoinGecko Onchain API & Solana Mainnet RPC.",
   "scripts": {
