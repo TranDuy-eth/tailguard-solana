@@ -9,7 +9,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "demo:record": "node scripts/record-demo.mjs"
+    "demo:record": "node scripts/record-demo.mjs",
+    "test": "node scripts/run-tests.cjs"
   },
   "dependencies": {
     "@solana/wallet-adapter-base": "^0.9.23",

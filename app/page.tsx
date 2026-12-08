@@ -120,7 +120,15 @@ export default function HomePage() {
       </main>
 
       <footer className="border-t border-slate-800/80 bg-[#070B12] py-5 px-4 text-center text-xs text-slate-500">
-        Powered by <span className="text-slate-300 font-medium">CoinGecko Onchain API</span> &amp;{' '}
+        <a
+          href="https://www.coingecko.com/en/api"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-emerald-400 hover:underline font-medium"
+        >
+          Powered by CoinGecko API
+        </a>{' '}
+        (Onchain DEX endpoints) &amp;{' '}
         <span className="text-slate-300 font-medium">Solana Mainnet RPC</span> · Built for
         Consumer Pre-Swap Protection · Not financial advice.
       </footer>

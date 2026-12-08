@@ -32,7 +32,7 @@ curl -s https://tailguard-solana.vercel.app/actions.json
 | Wallet Risk X-Ray | **Live** |
 | Blink endpoint (`/actions.json`, `/api/actions/check`) | **Live** |
 | Memo-program safety receipt | **Built**: needs a connected wallet to sign, so it is not exercised without one |
-| Automated tests | **None.** The repository has no test suite; CI runs a type check and a production build |
+| Automated tests | **Live in CI**: unit tests in `tests/*.test.ts` run with `npm test` on every push, together with the type check and production build |
 
 ## Where to look in the code
 
@@ -44,7 +44,15 @@ curl -s https://tailguard-solana.vercel.app/actions.json
 ```bash
 npm ci
 npx tsc --noEmit
+npm test
 npm run build
 ```
 
 GitHub Actions runs the same steps on every push. License: MIT.
+
+## Attribution, scope and builder record
+
+- **CoinGecko attribution:** every page, including embeds, links to [Powered by CoinGecko API](https://www.coingecko.com/en/api). Verify the data tier: `curl -s https://tailguard-solana.vercel.app/api/trending | grep -o '"dataTier":"[^"]*"'`
+- **Live vs. user-signed:** safety checks, wallet risk X-Ray, trending feed and the Blink endpoint are computed server-side from live CoinGecko Onchain data and Solana RPC reads. The Memo-program safety receipt is built by the app but only lands on-chain when a connected wallet signs it.
+- **Third parties:** CoinGecko, Solana RPC, the Solana Actions/Blinks spec and Phantom-style wallets are public APIs and open standards that we call. No partnership or endorsement is implied, and nothing here is published as an npm package.
+- **Builder track record (@TranDuy-eth):** [stockguard-base](https://github.com/TranDuy-eth/stockguard-base) (Base mainnet vault, verified source), [treasuryguard-celo](https://github.com/TranDuy-eth/treasuryguard-celo), [veripulse-ai](https://github.com/TranDuy-eth/veripulse-ai), [tailguard-solana](https://github.com/TranDuy-eth/tailguard-solana), [solpulse-analytics](https://github.com/TranDuy-eth/solpulse-analytics), [solquant-markets](https://github.com/TranDuy-eth/solquant-markets), [geckopilot-agent](https://github.com/TranDuy-eth/geckopilot-agent), [seekertap-solana](https://github.com/TranDuy-eth/seekertap-solana) (native Android app, CI emulator demo).

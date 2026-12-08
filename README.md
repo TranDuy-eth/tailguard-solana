@@ -112,3 +112,7 @@ npm run start
 - All CoinGecko API keys are strictly server-side (`process.env.COINGECKO_API_KEY` is never exposed to the browser).
 - `.env.local` and `.env` are excluded via `.gitignore`.
 - No private keys are stored or requested; all transactions are returned unsigned for the user's own Solana wallet to review and sign.
+
+---
+
+Data: [Powered by CoinGecko API](https://www.coingecko.com/en/api). Judge guide with verification commands: [JUDGES.md](JUDGES.md). Run `npm ci && npm test` to execute the unit tests.
