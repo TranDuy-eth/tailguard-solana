@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, AlertCircle } from 'lucide-react';
 import { Header, type AppTab } from '@/components/Header';
 import { PRESET_TOKENS, TokenSearchBar } from '@/components/TokenSearchBar';
 import { SafetyReportView } from '@/components/SafetyReportView';
 import { WalletScannerView } from '@/components/WalletScannerView';
 import { BlinkPreviewView } from '@/components/BlinkPreviewView';
+import { isValidSolanaMintFormat } from '@/lib/scoring';
 import type { TokenSafetyReport, TrendingTokenItem } from '@/lib/types';
 
 export default function HomePage() {
@@ -15,50 +16,73 @@ export default function HomePage() {
   const [report, setReport] = useState<TokenSafetyReport | null>(null);
   const [loadingToken, setLoadingToken] = useState<boolean>(true);
   const [tokenError, setTokenError] = useState<string | null>(null);
+  const tokenRequest = useRef<AbortController | null>(null);
 
   const [trending, setTrending] = useState<TrendingTokenItem[]>([]);
   const [trendingLoading, setTrendingLoading] = useState<boolean>(true);
   const [dataTier, setDataTier] = useState<string>('CoinGecko Onchain API');
 
   const fetchTokenReport = useCallback(async (mint: string) => {
+    tokenRequest.current?.abort();
+    const request = new AbortController();
+    tokenRequest.current = request;
     setSelectedMint(mint);
     setLoadingToken(true);
     setTokenError(null);
     try {
-      const res = await fetch(`/api/token/${encodeURIComponent(mint)}`);
+      const res = await fetch(`/api/token/${encodeURIComponent(mint)}`, { signal: request.signal });
       const data = (await res.json()) as TokenSafetyReport & { error?: string };
+      if (request.signal.aborted) return;
       if (!res.ok) {
         throw new Error(data.error || 'Could not load token safety report');
       }
       setReport(data);
       if (data.dataTier) setDataTier(data.dataTier);
     } catch (err) {
-      setTokenError(err instanceof Error ? err.message : 'Failed to load token');
+      if (!request.signal.aborted) {
+        setTokenError(err instanceof Error ? err.message : 'Failed to load token');
+      }
     } finally {
-      setLoadingToken(false);
+      if (tokenRequest.current === request) {
+        tokenRequest.current = null;
+        setLoadingToken(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    fetchTokenReport(PRESET_TOKENS[0].mint);
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get('tab');
+    if (tab === 'checker' || tab === 'wallet' || tab === 'blink') {
+      setActiveTab(tab);
+    }
+    const mint = params.get('mint');
+    fetchTokenReport(mint && isValidSolanaMintFormat(mint) ? mint : PRESET_TOKENS[0].mint);
 
+    const trendingRequest = new AbortController();
     const loadTrending = async () => {
       setTrendingLoading(true);
       try {
-        const res = await fetch('/api/trending');
+        const res = await fetch('/api/trending', { signal: trendingRequest.signal });
         const data = (await res.json()) as {
           trending?: TrendingTokenItem[];
           dataTier?: string;
         };
+        if (trendingRequest.signal.aborted) return;
         setTrending(data.trending ?? []);
         if (data.dataTier) setDataTier(data.dataTier);
       } catch {
-        setTrending([]);
+        if (!trendingRequest.signal.aborted) setTrending([]);
       } finally {
-        setTrendingLoading(false);
+        if (!trendingRequest.signal.aborted) setTrendingLoading(false);
       }
     };
     loadTrending();
+    return () => {
+      tokenRequest.current?.abort();
+      tokenRequest.current = null;
+      trendingRequest.abort();
+    };
   }, [fetchTokenReport]);
 
   return (
@@ -90,6 +114,7 @@ export default function HomePage() {
               </div>
             ) : report ? (
               <SafetyReportView
+                key={report.mint}
                 report={report}
                 onOpenBlink={(mint) => {
                   setSelectedMint(mint);

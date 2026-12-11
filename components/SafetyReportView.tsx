@@ -25,6 +25,7 @@ import {
 } from 'recharts';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { Transaction } from '@solana/web3.js';
+import { estimateSwapImpact, formatCompactUsd as formatCompact, type SwapImpactRiskTier } from '@/lib/scoring';
 import type { TokenSafetyReport } from '@/lib/types';
 
 function formatUsdPrice(price: number): string {
@@ -34,12 +35,24 @@ function formatUsdPrice(price: number): string {
   return `$${price.toExponential(3)}`;
 }
 
-function formatCompact(n: number): string {
-  if (!Number.isFinite(n) || n <= 0) return '$0';
-  if (n >= 1_000_000_000) return `$${(n / 1_000_000_000).toFixed(2)}B`;
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`;
-  return `$${n.toFixed(0)}`;
+const tradeSizePresets = [
+  { amount: 100, label: '$100' },
+  { amount: 500, label: '$500' },
+  { amount: 2_500, label: '$2,500' },
+  { amount: 10_000, label: '$10,000' }
+];
+
+const impactTierClasses: Record<SwapImpactRiskTier, string> = {
+  LOW: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
+  MODERATE: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
+  HIGH: 'border-orange-500/40 bg-orange-500/10 text-orange-300',
+  EXTREME: 'border-rose-500/40 bg-rose-500/10 text-rose-300'
+};
+
+function formatImpactPct(value: number): string {
+  if (value > 1_000) return '>1,000%';
+  if (value > 0 && value < 0.01) return '<0.01%';
+  return `${value.toFixed(2)}%`;
 }
 
 interface SafetyReportViewProps {
@@ -54,6 +67,9 @@ export function SafetyReportView({ report, onOpenBlink }: SafetyReportViewProps)
 
   const [copiedMint, setCopiedMint] = useState(false);
   const [copiedBlink, setCopiedBlink] = useState(false);
+  const [verdictCopyStatus, setVerdictCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [verdictLink, setVerdictLink] = useState('');
+  const [tradeAmount, setTradeAmount] = useState('100');
   const [showRiskModal, setShowRiskModal] = useState(false);
   const [attesting, setAttesting] = useState(false);
   const [attestTx, setAttestTx] = useState<string | null>(null);
@@ -70,6 +86,25 @@ export function SafetyReportView({ report, onOpenBlink }: SafetyReportViewProps)
       : 'bg-rose-500/15 text-rose-300 border-rose-500/40';
 
   const jupiterUrl = `https://jup.ag/swap/SOL-${encodeURIComponent(report.mint)}`;
+  const tradeUsd = Number(tradeAmount);
+  const hasTradeAmount = Number.isFinite(tradeUsd) && tradeUsd > 0;
+  const { liquidityUsd, topPoolLiquidityUsd } = evaluation.metrics;
+  const hasTopPoolDepth = Number.isFinite(topPoolLiquidityUsd) && topPoolLiquidityUsd > 0;
+  const depthUsd = hasTopPoolDepth ? topPoolLiquidityUsd : liquidityUsd;
+  const hasPoolDepth = Number.isFinite(depthUsd) && depthUsd > 0;
+  const impact = estimateSwapImpact({ tradeUsd, poolLiquidityUsd: liquidityUsd, topPoolLiquidityUsd });
+
+  const handleCopyVerdict = async () => {
+    const url = new URL('/', window.location.origin);
+    url.searchParams.set('mint', report.mint);
+    setVerdictLink(url.href);
+    try {
+      await navigator.clipboard.writeText(url.href);
+      setVerdictCopyStatus('copied');
+    } catch {
+      setVerdictCopyStatus('failed');
+    }
+  };
 
   const handleCopyMint = async () => {
     await navigator.clipboard.writeText(report.mint);
@@ -284,27 +319,18 @@ export function SafetyReportView({ report, onOpenBlink }: SafetyReportViewProps)
 
           {/* Action Buttons */}
           <div className="flex flex-col sm:flex-row lg:flex-col gap-2.5 shrink-0">
-            {evaluation.verdict === 'HIGH_RISK' ? (
-              <button
-                type="button"
-                data-jupiter-guardrail="true"
-                onClick={() => setShowRiskModal(true)}
-                className="rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-semibold text-sm px-4 py-2.5 transition flex items-center justify-center gap-2"
-              >
-                <ShieldAlert className="w-4 h-4" />
-                Swap Blocked — Review Risks
-              </button>
-            ) : (
-              <a
-                href={jupiterUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm px-4 py-2.5 transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/15"
-              >
-                <span>Swap Safely on Jupiter</span>
-                <ExternalLink className="w-4 h-4" />
-              </a>
-            )}
+            <button
+              type="button"
+              onClick={handleCopyVerdict}
+              className="rounded-xl bg-slate-800/90 hover:bg-slate-700/80 border border-slate-700 text-slate-100 text-sm font-semibold px-4 py-2.5 transition flex items-center justify-center gap-2"
+            >
+              {verdictCopyStatus === 'copied' ? (
+                <Check className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+              ) : (
+                <Copy className="w-4 h-4" aria-hidden="true" />
+              )}
+              {verdictCopyStatus === 'copied' ? 'Verdict Link Copied' : 'Copy Shareable Verdict Link'}
+            </button>
 
             <div className="flex gap-2">
               <button
@@ -346,6 +372,22 @@ export function SafetyReportView({ report, onOpenBlink }: SafetyReportViewProps)
           </div>
         </div>
 
+        <div role="status" className="sr-only">
+          {verdictCopyStatus === 'copied' && 'Verdict link copied to clipboard.'}
+          {verdictCopyStatus === 'failed' && 'Copy the verdict link manually.'}
+        </div>
+        {verdictCopyStatus === 'failed' && (
+          <label className="mt-4 block space-y-1.5 text-xs text-slate-300">
+            <span>Copy the verdict link manually</span>
+            <input
+              readOnly
+              value={verdictLink}
+              onFocus={(event) => event.currentTarget.select()}
+              className="block w-full rounded-lg border border-slate-700 bg-[#070B12] px-3 py-2 font-mono text-slate-100"
+            />
+          </label>
+        )}
+
         {/* Plain Language Verdict Box */}
         <div
           className={`mt-5 rounded-xl p-4 border ${
@@ -372,6 +414,96 @@ export function SafetyReportView({ report, onOpenBlink }: SafetyReportViewProps)
             </div>
           </div>
         </div>
+
+        <section aria-labelledby="swap-impact-title" className="mt-5 rounded-xl border border-slate-700 bg-[#0B111D] p-4 sm:p-5">
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div>
+              <h3 id="swap-impact-title" className="text-lg font-bold text-white">How much are you swapping?</h3>
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {tradeSizePresets.map(({ amount, label }) => (
+                  <button
+                    key={amount}
+                    type="button"
+                    aria-pressed={tradeUsd === amount}
+                    onClick={() => setTradeAmount(String(amount))}
+                    className={`rounded-lg border px-2 py-2 text-sm font-semibold transition ${
+                      tradeUsd === amount
+                        ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                        : 'border-slate-700 bg-slate-800/70 text-slate-200 hover:border-slate-500'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <label className="mt-4 block space-y-1.5 text-xs font-medium text-slate-300">
+                <span>Custom amount (USD)</span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
+                  value={tradeAmount}
+                  onChange={(event) => setTradeAmount(event.currentTarget.value)}
+                  className="block w-full rounded-lg border border-slate-700 bg-[#070B12] px-3 py-2 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400"
+                />
+              </label>
+            </div>
+            <div aria-live="polite" className="rounded-lg border border-slate-800 bg-[#0F1623] p-4">
+              <dl className="grid grid-cols-2 gap-3">
+                <div>
+                  <dt className="text-xs text-slate-400">Est. price impact</dt>
+                  <dd className="mt-1 text-xl font-bold tabular-nums text-white">
+                    {hasTradeAmount && hasPoolDepth ? formatImpactPct(impact.estimatedSlippagePct) : '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-400">Share of pool depth</dt>
+                  <dd className="mt-1 text-xl font-bold tabular-nums text-white">
+                    {hasTradeAmount && hasPoolDepth ? formatImpactPct(impact.poolSharePct) : '—'}
+                  </dd>
+                </div>
+              </dl>
+              <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                {hasTradeAmount && (
+                  <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${impactTierClasses[impact.riskTier]}`}>
+                    {impact.riskTier} size risk
+                  </span>
+                )}
+                {hasPoolDepth && (
+                  <span className="text-xs text-slate-400">
+                    {formatCompact(depthUsd)} {hasTopPoolDepth ? 'top pool depth' : 'total pool depth'}
+                  </span>
+                )}
+              </div>
+              <p className="mt-2 text-sm leading-relaxed text-slate-200">{impact.recommendation}</p>
+            </div>
+          </div>
+          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs text-slate-400">Jupiter’s live quote accounts for routing and fees.</p>
+            {evaluation.verdict === 'HIGH_RISK' ? (
+              <button
+                type="button"
+                data-jupiter-guardrail="true"
+                onClick={() => setShowRiskModal(true)}
+                className="rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-semibold text-sm px-4 py-2.5 transition flex items-center justify-center gap-2"
+              >
+                <ShieldAlert className="w-4 h-4" />
+                Swap Blocked — Review Risks
+              </button>
+            ) : (
+              <a
+                href={jupiterUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm px-4 py-2.5 transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/15"
+              >
+                Open Jupiter
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            )}
+          </div>
+        </section>
 
         {/* Optional Memo Attestation feedback */}
         {(attestTx || attestError) && (

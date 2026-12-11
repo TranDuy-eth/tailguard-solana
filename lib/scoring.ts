@@ -3,6 +3,69 @@ import type { OnChainAuthorityInfo } from './solana';
 
 export type VerdictLevel = 'SAFE' | 'CAUTION' | 'HIGH_RISK';
 export type SignalStatus = 'safe' | 'caution' | 'danger' | 'neutral';
+export type SwapImpactRiskTier = 'LOW' | 'MODERATE' | 'HIGH' | 'EXTREME';
+
+interface SwapImpactEstimate {
+  poolSharePct: number;
+  estimatedSlippagePct: number;
+  riskTier: SwapImpactRiskTier;
+  recommendation: string;
+}
+
+const swapImpactRecommendations: Record<SwapImpactRiskTier, string> = {
+  LOW: 'This swap is small compared with the pool. Check the live Jupiter quote before confirming.',
+  MODERATE: 'This size could move the price noticeably. Try a smaller amount and compare the quotes.',
+  HIGH: 'This swap could move the price sharply. Try a much smaller amount before you continue.',
+  EXTREME: 'This swap is too large for the available liquidity. Choose a much smaller amount or wait for a deeper pool.'
+};
+
+export function estimateSwapImpact({
+  tradeUsd,
+  poolLiquidityUsd,
+  topPoolLiquidityUsd
+}: {
+  tradeUsd: number;
+  poolLiquidityUsd: number;
+  topPoolLiquidityUsd: number;
+}): SwapImpactEstimate {
+  if (!Number.isFinite(tradeUsd) || tradeUsd <= 0) {
+    return {
+      poolSharePct: 0,
+      estimatedSlippagePct: 0,
+      riskTier: 'LOW',
+      recommendation: 'Enter a swap amount greater than $0 to see an estimate.'
+    };
+  }
+
+  const effectiveLiquidity = Number.isFinite(topPoolLiquidityUsd) && topPoolLiquidityUsd > 0
+    ? topPoolLiquidityUsd
+    : poolLiquidityUsd;
+  if (!Number.isFinite(effectiveLiquidity) || effectiveLiquidity <= 0) {
+    return {
+      poolSharePct: 100,
+      estimatedSlippagePct: 100,
+      riskTier: 'EXTREME',
+      recommendation: 'There is no usable pool depth for an estimate. Wait for liquidity before swapping.'
+    };
+  }
+
+  const poolSharePct = Math.min(Number.MAX_VALUE, (tradeUsd / effectiveLiquidity) * 100);
+  // Equivalent to tradeUsd / (effectiveLiquidity + tradeUsd), without overflowing the sum.
+  const estimatedSlippagePct = 100 / (1 + effectiveLiquidity / tradeUsd);
+  const riskTier: SwapImpactRiskTier = estimatedSlippagePct >= 10
+    ? 'EXTREME'
+    : estimatedSlippagePct >= 3
+      ? 'HIGH'
+      : estimatedSlippagePct >= 1
+        ? 'MODERATE'
+        : 'LOW';
+
+  return { poolSharePct, estimatedSlippagePct, riskTier, recommendation: swapImpactRecommendations[riskTier] };
+}
+
+export function isValidSolanaMintFormat(mint: string): boolean {
+  return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint);
+}
 
 export interface SafetyCheckItem {
   id: string;
@@ -126,6 +189,10 @@ export function evaluateTokenSafety(params: {
   const positiveSignals: string[] = [];
   const checks: SafetyCheckItem[] = [];
 
+  const hasCriticalControl = Boolean(
+    authority.freezeAuthority || authority.hasPermanentDelegate || authority.hasNonTransferable
+  );
+
   // 1. Mint & Freeze Authority (On-Chain Solana RPC)
   if (!authority.verified) {
     score -= 8;
@@ -139,20 +206,20 @@ export function evaluateTokenSafety(params: {
       metric: 'Unverified',
       source: 'Solana RPC'
     });
-  } else if (authority.freezeAuthority || authority.hasPermanentDelegate || authority.hasNonTransferable) {
+  } else if (hasCriticalControl) {
     score -= 40;
     const reasons: string[] = [];
     if (authority.freezeAuthority) reasons.push('active Freeze Authority (can block your wallet from selling)');
-    if (authority.hasPermanentDelegate) reasons.push('Token-2022 Permanent Delegate');
-    if (authority.hasNonTransferable) reasons.push('Non-Transferable token flag');
+    if (authority.hasPermanentDelegate) reasons.push('Token-2022 Permanent Delegate (can move or burn your tokens)');
+    if (authority.hasNonTransferable) reasons.push('Non-Transferable token flag (holders cannot transfer the token)');
     riskFlags.push(`Critical on-chain control: ${reasons.join(', ')}.`);
     checks.push({
       id: 'authority',
       label: 'Mint & Freeze Authority',
       status: 'danger',
-      headline: 'Creator Retains Freeze/Control',
-      explanation: `Warning — ${reasons.join(' & ')}. The deployer can freeze holdings or restrict transfers.`,
-      metric: authority.freezeAuthority ? 'Freeze Active' : 'Delegate Active',
+      headline: 'Critical Token Controls Detected',
+      explanation: `${reasons.join('. ')}.`,
+      metric: authority.hasNonTransferable ? 'Transfers Disabled' : authority.freezeAuthority ? 'Freeze Active' : 'Delegate Active',
       source: 'Solana RPC'
     });
   } else if (authority.mintAuthority) {
@@ -346,9 +413,11 @@ export function evaluateTokenSafety(params: {
   }
 
   // 5. Recent Buy vs Sell Pressure
+  const hasPriceCrash = priceChange24hPct <= -35;
   if (total1h >= 15 && sellPressure1hPct >= 72) {
     score -= 14;
     riskFlags.push(`Heavy active sell pressure: ${sellPressure1hPct}% of last-hour trades are sells.`);
+    if (hasPriceCrash) riskFlags.push(`Sharp 24h price drop (${priceChange24hPct.toFixed(1)}%).`);
     checks.push({
       id: 'pressure',
       label: 'Buy vs Sell Pressure',
@@ -358,14 +427,16 @@ export function evaluateTokenSafety(params: {
       metric: `${100 - sellPressure1hPct}% Buy / ${sellPressure1hPct}% Sell (1h)`,
       source: 'CoinGecko Onchain'
     });
-  } else if (priceChange24hPct <= -35 || (total24h >= 20 && sellPressure24hPct >= 65)) {
+  } else if (hasPriceCrash || (total24h >= 20 && sellPressure24hPct >= 65)) {
     score -= 9;
-    riskFlags.push(`Elevated sell pressure (${sellPressure24hPct}% sells, 24h change ${priceChange24hPct.toFixed(1)}%).`);
+    riskFlags.push(hasPriceCrash
+      ? `Sharp 24h price drop (${priceChange24hPct.toFixed(1)}%).`
+      : `Elevated sell pressure (${sellPressure24hPct}% sells, 24h change ${priceChange24hPct.toFixed(1)}%).`);
     checks.push({
       id: 'pressure',
       label: 'Buy vs Sell Pressure',
       status: 'caution',
-      headline: 'Sellers Outnumbering Buyers',
+      headline: hasPriceCrash ? 'Sharp 24h Price Drop' : 'Sellers Outnumbering Buyers',
       explanation: `${sellPressure24hPct}% of 24h trades are sells across ${uniqueTraders24h.toLocaleString()} traders (${priceChange24hPct.toFixed(1)}% 24h move).`,
       metric: `${100 - sellPressure24hPct}% Buy / ${sellPressure24hPct}% Sell (24h)`,
       source: 'CoinGecko Onchain'
@@ -395,6 +466,17 @@ export function evaluateTokenSafety(params: {
       metric: gtScore !== null ? `GT Score ${gtScore}/100` : 'Catalog Verified',
       source: 'CoinGecko Onchain'
     });
+  } else if (token.coingecko_coin_id) {
+    score -= 4;
+    checks.push({
+      id: 'coingecko',
+      label: 'CoinGecko Trust Score',
+      status: 'caution',
+      headline: 'Listed with a Lower GT Score',
+      explanation: `Listed in the CoinGecko catalog with an on-chain GT Score of ${gtScore}/100.`,
+      metric: `GT Score ${gtScore}/100`,
+      source: 'CoinGecko Onchain'
+    });
   } else if (gtScore !== null && gtScore < 45) {
     score -= 10;
     riskFlags.push(`Low CoinGecko GT Score (${gtScore}/100) and unverified catalog status.`);
@@ -412,7 +494,7 @@ export function evaluateTokenSafety(params: {
     checks.push({
       id: 'coingecko',
       label: 'CoinGecko Trust Score',
-      status: 'caution',
+      status: 'neutral',
       headline: 'Unlisted Long-Tail Token',
       explanation: `Tracked via CoinGecko Onchain pools${gtScore !== null ? ` (GT Score ${gtScore}/100)` : ''}, but not yet vetted on CoinGecko's main catalog.`,
       metric: gtScore !== null ? `GT Score ${gtScore}/100` : 'Onchain Only',
@@ -424,7 +506,7 @@ export function evaluateTokenSafety(params: {
 
   let verdict: VerdictLevel = 'SAFE';
   let verdictLabel = 'SAFE TO PROCEED';
-  if (clampedScore < 50 || Boolean(authority.freezeAuthority) || authority.hasPermanentDelegate) {
+  if (clampedScore < 50 || hasCriticalControl) {
     verdict = 'HIGH_RISK';
     verdictLabel = 'HIGH RISK — AVOID';
   } else if (clampedScore < 75) {
