@@ -1,8 +1,8 @@
-# TailGuard: Judge Guide
+# TailGuard Judge Guide
 
-Track 1: Consumer Apps. Everything below can be checked from a browser or `curl`, with no wallet and no API key.
+CoinGecko x Solana Track 1, Consumer Apps. The checker, simulator, wallet scanner, and discovery endpoints work without a wallet connection or API key.
 
-**Live app:** https://tailguard-solana.vercel.app
+Try these steps on the local build to see the latest changes. [Live app](https://tailguard-solana.vercel.app)
 
 ## What it is
 
@@ -10,13 +10,16 @@ A pre-swap safety checker for Solana tokens. Paste a mint address and get a 0 to
 
 ## Check it in a few minutes
 
-1. Open the app and paste any Solana mint into the checker. The six checks are mint and freeze authority (Solana RPC), liquidity depth, pool age, holder distribution, buy and sell pressure, and the CoinGecko GT score.
-2. Open the Wallet Risk X-Ray, paste any public Solana address, and read the per-token risk and the overall wallet health score.
-3. Call `/api/trending` (above). The `dataTier` field in the response shows which CoinGecko tier served the data.
+1. Open the checker and paste a Solana token mint. The report covers mint and freeze authority (including Token-2022 controls), liquidity depth, pool age, holder distribution, buy and sell pressure, and CoinGecko’s catalog and GT Score.
+2. In **How much are you swapping?**, switch from $100 to $10,000 or enter a custom USD amount. Watch the estimated price impact, share of pool depth, and sizing advice change before opening Jupiter. Compare a token with deep liquidity to a thin pool from the trending list.
+3. Select **Copy Shareable Verdict Link** and open the copied `/?mint=<mint>` URL in a new tab. It reloads the verdict for that token. Open `/?tab=wallet` or `/?tab=blink` to try a tab link.
+4. Paste a public Solana address into Wallet Risk X-Ray to see the wallet health score and per-token risk.
+5. Open `/llms.txt` for the plain-text guide to TailGuard’s safety checks and APIs. Check the `dataTier` field in `/api/trending` to see which CoinGecko tier served the request.
 
 ```bash
-curl -s https://tailguard-solana.vercel.app/api/trending
-curl -s https://tailguard-solana.vercel.app/actions.json
+curl -s http://localhost:3000/llms.txt
+curl -s http://localhost:3000/api/trending
+curl -s http://localhost:3000/actions.json
 ```
 
 ## Data sources
@@ -24,20 +27,22 @@ curl -s https://tailguard-solana.vercel.app/actions.json
 - **CoinGecko:** CoinGecko Onchain API (trending pools, token info, multi-token lookup, pool data) and the CoinGecko search endpoint.
 - **Solana:** Solana mainnet RPC for mint and freeze authority and Token-2022 extensions, wallet token balances, a Memo-program safety receipt, and a Solana Actions v2 Blink at `/api/actions/check`.
 
-## What is live and what is only built
+## What to verify
 
 | Part | Status |
 |---|---|
-| Safety checks against live CoinGecko and Solana RPC data | **Live** |
-| Wallet Risk X-Ray | **Live** |
-| Blink endpoint (`/actions.json`, `/api/actions/check`) | **Live** |
-| Memo-program safety receipt | **Built**: needs a connected wallet to sign, so it is not exercised without one |
-| Automated tests | **Live in CI**: unit tests in `tests/*.test.ts` run with `npm test` on every push, together with the type check and production build |
+| Safety checks, trending, and wallet scan | Use live CoinGecko and Solana RPC data |
+| Simulator and verdict links | Try the presets and custom amount, then open a copied link |
+| Agent and Blink discovery | Open `/llms.txt`, `/actions.json`, and `/api/actions/check` |
+| Memo-program safety receipt | Connect a wallet to review and sign the transaction |
+| Automated tests | Run 35+ offline tests with `npm test` |
 
 ## Where to look in the code
 
 - [`app/api/`](app/api/): API routes (token, search, trending, wallet, attest, actions)
 - [`app/api/actions/check/route.ts`](app/api/actions/check/route.ts): Blink endpoint
+- [`app/llms.txt/route.ts`](app/llms.txt/route.ts): Agent discovery
+- [`lib/scoring.ts`](lib/scoring.ts): Six safety checks and the trade-size impact helper
 
 ## Build locally
 
@@ -46,9 +51,10 @@ npm ci
 npx tsc --noEmit
 npm test
 npm run build
+npm run start
 ```
 
-GitHub Actions runs the same steps on every push. License: MIT.
+GitHub Actions runs the type check, offline tests, and production build. TailGuard uses the MIT license.
 
 ## Attribution, scope and builder record
 

@@ -6,7 +6,7 @@
 
 > **Built for "Long Tail: A CoinGecko API Hackathon on Solana" (Track 1: Consumer Apps)**
 
-TailGuard protects everyday Solana traders from rug pulls, hidden freeze authorities, thin liquidity traps, and insider sell-offs **before** they swap. Instead of forcing users to decode raw block explorers or multi-tab pro terminals, TailGuard translates live **CoinGecko Onchain API** metrics and **Solana Mainnet RPC** authority checks into a clear **0–100 Safety Score** and **Plain-Language Verdict**.
+TailGuard helps you review a Solana token before swapping. Paste a token mint to get a **0–100 safety score** and a plain-language verdict based on CoinGecko Onchain data and Solana RPC checks. Try a swap size to see how much it could move the price, then share the verdict with anyone.
 
 ---
 
@@ -21,7 +21,9 @@ TailGuard protects everyday Solana traders from rug pulls, hidden freeze authori
      4. **Holder Distribution (CoinGecko Onchain):** Visualizes Top 10 / 11–20 / 21–40 / Rest holder concentration and total holder count.
      5. **Buy vs Sell Pressure (CoinGecko Onchain):** Breaks down 1h and 24h buy-vs-sell transaction ratios and unique traders.
      6. **CoinGecko Trust & GT Score:** Combines CoinGecko main catalog verification with CoinGecko's GT Score.
-   - **Jupiter Swap Guardrail:** Safe/caution tokens open directly in Jupiter (`jup.ag`); `HIGH_RISK` tokens trigger an explicit risk confirmation modal before proceeding.
+   - **Trade-Size Impact Simulator.** Try $100, $500, $2,500, $10,000, or your own USD amount. See the estimated price impact, how much of the pool your swap represents, and guidance on whether to try a smaller amount. The estimate uses the top pool’s reported liquidity when available and total reported liquidity as a fallback. Check the live Jupiter quote for routing and fees.
+   - **Shareable verdicts.** Use **Copy Shareable Verdict Link** to send a `/?mint=<mint>` link that opens a fresh report for that token. Use `?tab=checker`, `?tab=wallet`, or `?tab=blink` to open a specific tab. Combine the parameters with `&` to open Blink for a particular mint.
+   - **Jupiter swap guardrail.** High-risk verdicts show a confirmation with the flagged risks before opening Jupiter.
    - **On-Chain Safety Receipt:** Connect Phantom or Solflare to sign a real Solana Memo Program attestation recording the safety score on-chain.
 
 2. **Live Trending Long-Tail Solana Pools Strip**
@@ -34,6 +36,9 @@ TailGuard protects everyday Solana traders from rug pulls, hidden freeze authori
 4. **Solana Actions v2 / Blink Unfurler (`/actions.json` & `/api/actions/check`)**
    - Full Solana Actions v2.1.3 endpoint (`GET` & `POST`) with CORS headers.
    - Shareable on X (Twitter) or Dialect (`dial.to`), letting any user check a Solana mint or sign a Memo safety attestation directly inside a Blink card.
+
+5. **Agent discovery (`/llms.txt`)**
+   - A plain-text guide to the six checks, token and wallet reports, trending data, and Solana Actions endpoints.
 
 ---
 
@@ -106,6 +111,16 @@ npm run build
 npm run start
 ```
 
+### 5. Verify Locally
+
+```bash
+npx tsc --noEmit
+npm test
+npm run build
+```
+
+The **35+ offline tests** cover scoring boundaries, Token-2022 controls, swap impact across thin and deep pools, and mint format validation. They run with Node’s built-in test runner without a wallet, API key, or network calls.
+
 ---
 
 ## Security & Privacy
@@ -115,4 +130,4 @@ npm run start
 
 ---
 
-Data: [Powered by CoinGecko API](https://www.coingecko.com/en/api). Judge guide with verification commands: [JUDGES.md](JUDGES.md). Run `npm ci && npm test` to execute the unit tests.
+Data attribution. [Powered by CoinGecko API](https://www.coingecko.com/en/api)
